@@ -59,7 +59,7 @@
 				<key>ActionParameters</key>
 				<dict>
 					<key>COMMAND_STRING</key>
-					<string>r=$(/usr/bin/python3 -I "$HOME/.local/bin/hangul-nfc" "$@" 2&gt;&amp;1 | tail -1); osascript -e "display notification \"$r\" with title \"한글 이름 NFC로 바꾸기\""</string>
+					<string>r=$(/usr/bin/osascript -l JavaScript "$HOME/.local/bin/hangul-nfc" "$@" 2&gt;&amp;1 | tail -1); osascript -e "display notification \"$r\" with title \"한글 이름 NFC로 바꾸기\""</string>
 					<key>CheckedForUserDefaultShell</key>
 					<true/>
 					<key>inputMethod</key>
