@@ -3,9 +3,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/whaile/hangul-nfc/main/uninstall.sh | bash
 set -uo pipefail
 
-NAME="한글 이름 NFC로 바꾸기"
+NAMES=("한글 이름 NFC로 바꾸기" "윈도우용으로 압축하기")
 
-rm -rf "$HOME/Library/Services/$NAME.workflow"
+for NAME in "${NAMES[@]}"; do rm -rf "$HOME/Library/Services/$NAME.workflow"; done
 rm -f "$HOME/.local/bin/hangul-nfc"
 
 # 자동 변환이 들어 있던 예전 버전을 설치했다면, 그 버전이 넣은 작업과 파일도 지운다.
@@ -14,15 +14,14 @@ launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 rm -f "$HOME/Library/LaunchAgents/$LABEL.plist" "$HOME/.local/libexec/hangul-nfc-run"
 rm -rf "$HOME/.local/state/hangul-nfc" "$HOME/.config/hangul-nfc"
 
-osascript -l JavaScript - "$NAME" >/dev/null <<'JS'
+osascript -l JavaScript - "${NAMES[@]}" >/dev/null <<'JS'
 ObjC.import("Foundation");
 function run(argv) {
-  const key = `(null) - ${argv[0]} - runWorkflowAsService`;
   const prefs = $.NSUserDefaults.alloc.initWithSuiteName("pbs");
   const cur = prefs.dictionaryForKey("NSServicesStatus");
   if (cur.isNil()) return;
   const status = cur.mutableCopy;
-  status.removeObjectForKey(key);
+  for (const name of argv) status.removeObjectForKey(`(null) - ${name} - runWorkflowAsService`);
   prefs.setObjectForKey(status, "NSServicesStatus");
   prefs.synchronize;
 }

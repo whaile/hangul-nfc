@@ -6,9 +6,11 @@
 // APFS는 두 형식을 같은 이름으로 보므로, 바꾼 뒤에도 예전 경로로 파일이 열린다. 파일 내용은 건드리지 않는다.
 // macOS에 기본으로 들어 있는 osascript(JavaScript for Automation)로 실행하므로 따로 설치할 것이 없다.
 //
-// 사용법: hangul-nfc <경로...>
-//   폴더를 주면 안의 파일과 하위 폴더도 바꾼다(.git, node_modules 같은 폴더 안은 건너뛴다).
-//   Finder 빠른 동작 「한글 이름 NFC로 바꾸기」가 이 스크립트를 부른다.
+// 사용법:
+//   hangul-nfc <경로...>        이름을 NFC로 바꾼다. 폴더를 주면 안의 파일과 하위 폴더도 바꾼다
+//                               (.git, node_modules 같은 폴더 안은 건너뛴다). 빠른 동작 「한글 이름 NFC로 바꾸기」가 부른다.
+//   hangul-nfc --zip <경로...>  윈도우에서 이름이 깨지지 않는 zip을 같은 폴더에 만든다. 원본 이름은 바꾸지 않는다.
+//                               빠른 동작 「윈도우용으로 압축하기」가 부른다.
 ObjC.import("Foundation");
 ObjC.import("stdio");
 
@@ -45,9 +47,9 @@ function convertInside(dir) {
   return count;
 }
 
-function run(argv) {
+function convertPaths(paths) {
   let count = 0;
-  for (let path of argv) {
+  for (let path of paths) {
     path = path.replace(/\/+$/, "") || "/";
     // fileExistsAtPath는 링크를 따라가므로 대상이 없는 링크를 없는 파일로 본다. 그래서 링크 자체의 정보로 있는지 확인한다.
     if (fm.attributesOfItemAtPathError(path, null).isNil()) continue;
@@ -55,5 +57,85 @@ function run(argv) {
     const i = path.lastIndexOf("/");
     count += rename(path.slice(0, i) || "/", path.slice(i + 1));
   }
+  return count;
+}
+
+// ---- 윈도우용 압축 ----
+// 맥 기본 zip과 Finder의 「압축」은 이름이 UTF-8이라는 표시(zip 규격의 일반 목적 플래그 11번 비트)를 붙이지 않아,
+// 윈도우가 이름을 다른 인코딩으로 읽어 깨뜨린다. 이름도 NFD로 들어가고, Finder는 __MACOSX와 .DS_Store까지 넣는다.
+// 그래서 원본을 임시 폴더로 복제해(APFS에서는 공간을 거의 쓰지 않는다) 이름을 NFC로 바꾸고, 맥 전용 파일을 빼고
+// 기본 zip으로 묶은 뒤, 만든 zip의 헤더마다 UTF-8 플래그를 직접 켠다.
+const app = Application.currentApplication();
+app.includeStandardAdditions = true;
+const sh = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+const JUNK = ["*.DS_Store", "*/._*", "._*", "__MACOSX/*", "*/__MACOSX/*", "*/Icon\r", "Icon\r"];
+
+function freeName(dir, base) {
+  let name = `${base}.zip`;
+  for (let i = 2; fm.fileExistsAtPath(`${dir}/${name}`); i++) name = `${base} ${i}.zip`;
+  return name;
+}
+
+// 파일의 일부를 바이트 값(0~255) 문자열로 읽는다(ISO Latin 1이면 글자 하나가 바이트 하나다).
+function readBytes(h, offset, length) {
+  h.seekToFileOffset(offset);
+  return $.NSString.alloc.initWithDataEncoding(h.readDataOfLength(length), $.NSISOLatin1StringEncoding).js;
+}
+const u16 = (s, i) => s.charCodeAt(i) | (s.charCodeAt(i + 1) << 8);
+const u32 = (s, i) => (u16(s, i) | (u16(s, i + 2) << 16)) >>> 0;
+
+function setFlag(h, offset, flags) {
+  h.seekToFileOffset(offset);
+  const v = flags | 0x0800;
+  h.writeData($.NSString.stringWithString(String.fromCharCode(v & 0xff, v >> 8)).dataUsingEncoding($.NSISOLatin1StringEncoding));
+}
+
+// 중앙 디렉터리의 항목과 각 파일의 로컬 헤더에 UTF-8 플래그를 켠다. ZIP64(4GB 넘는 zip)는 건드리지 않는다.
+function markUtf8(zipPath) {
+  const size = ObjC.unwrap(fm.attributesOfItemAtPathError(zipPath, null).objectForKey("NSFileSize"));
+  const h = $.NSFileHandle.fileHandleForUpdatingAtPath(zipPath);
+  const tailLen = Math.min(size, 65557);
+  const tail = readBytes(h, size - tailLen, tailLen);
+  const e = tail.lastIndexOf("PK\x05\x06");
+  if (e < 0) { h.closeFile; return false; }
+  const entries = u16(tail, e + 10), cdSize = u32(tail, e + 12), cdOffset = u32(tail, e + 16);
+  if (entries === 0xffff || cdOffset === 0xffffffff) { h.closeFile; return false; }
+  const cd = readBytes(h, cdOffset, cdSize);
+  for (let p = 0, n = 0; n < entries && cd.substr(p, 4) === "PK\x01\x02"; n++) {
+    setFlag(h, cdOffset + p + 8, u16(cd, p + 8));
+    const local = u32(cd, p + 42);
+    const lh = readBytes(h, local, 8);
+    if (lh.substr(0, 4) === "PK\x03\x04") setFlag(h, local + 6, u16(lh, 6));
+    p += 46 + u16(cd, p + 28) + u16(cd, p + 30) + u16(cd, p + 32);
+  }
+  h.closeFile;
+  return true;
+}
+
+function makeZip(paths) {
+  paths = paths.map((p) => p.replace(/\/+$/, "")).filter((p) => !fm.attributesOfItemAtPathError(p, null).isNil());
+  if (!paths.length) return "압축할 파일이 없습니다";
+  const dir = paths[0].slice(0, paths[0].lastIndexOf("/")) || "/";
+  const names = paths.map((p) => nfc(p.slice(p.lastIndexOf("/") + 1)));
+  const base = names.length === 1 ? names[0].replace(/\.[^.\/]+$/, "") || names[0] : "압축 파일";
+  const out = freeName(dir, base);
+  const tmp = app.doShellScript("mktemp -d -t hangul-nfc");
+  try {
+    for (const p of paths) app.doShellScript(`cp -Rc ${sh(p)} ${sh(tmp)}/ 2>/dev/null || cp -R ${sh(p)} ${sh(tmp)}/`);
+    convertPaths(ObjC.unwrap(fm.contentsOfDirectoryAtPathError(tmp, null)).map((x) => `${tmp}/${ObjC.unwrap(x)}`));
+    const items = ObjC.unwrap(fm.contentsOfDirectoryAtPathError(tmp, null)).map((x) => sh(ObjC.unwrap(x))).join(" ");
+    const excludes = JUNK.map((j) => `-x ${sh(j)}`).join(" ");
+    app.doShellScript(`cd ${sh(tmp)} && /usr/bin/zip -r -q -X -y ${sh(tmp + "/" + out)} ${items} ${excludes}`);
+    const marked = markUtf8(`${tmp}/${out}`);
+    app.doShellScript(`mv ${sh(tmp + "/" + out)} ${sh(dir + "/" + out)}`);
+    return marked ? `압축 파일을 만들었습니다: ${out}` : `압축 파일을 만들었지만 크기가 커서 UTF-8 표시를 붙이지 못했습니다. 윈도우에서 한글 이름이 깨질 수 있습니다: ${out}`;
+  } finally {
+    app.doShellScript(`rm -rf ${sh(tmp)}`);
+  }
+}
+
+function run(argv) {
+  if (argv[0] === "--zip") return makeZip(argv.slice(1));
+  const count = convertPaths(argv);
   return count ? `이름 ${count}개를 바꿨습니다` : "바꿀 이름이 없습니다";
 }
