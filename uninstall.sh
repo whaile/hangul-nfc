@@ -8,7 +8,7 @@ NAME="한글 이름 NFC로 바꾸기"
 rm -rf "$HOME/Library/Services/$NAME.workflow"
 rm -f "$HOME/.local/bin/hangul-nfc"
 
-# 자동 변환이 들어 있던 예전 판을 설치했다면, 그 판이 넣은 작업과 파일도 지운다.
+# 자동 변환이 들어 있던 예전 버전을 설치했다면, 그 버전이 넣은 작업과 파일도 지운다.
 LABEL="io.github.whaile.hangul-nfc"
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 rm -f "$HOME/Library/LaunchAgents/$LABEL.plist" "$HOME/.local/libexec/hangul-nfc-run"
