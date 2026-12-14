@@ -8,7 +8,7 @@
 
 - 파일이나 폴더를 선택하고 우클릭 › 빠른 동작 › **한글 이름 NFC로 바꾸기**를 누릅니다.
 - 폴더를 선택하면 안의 파일과 하위 폴더 이름도 함께 바꿉니다. `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `.Trash` 폴더 안은 건드리지 않습니다.
-- 다 바꾸면 바꾼 개수를 알림으로 보여 줍니다.
+- 다 바꾸면 바꾼 개수를 알림으로 알려 주고, 바꿀 이름이 없으면 그렇게 알려 줍니다.
 
 ![Finder에서 파일을 우클릭하고 빠른 동작 › 한글 이름 NFC로 바꾸기를 선택하는 화면](docs/quick-action.png)
 
@@ -51,7 +51,11 @@ curl -fsSL https://raw.githubusercontent.com/whaile/hangul-nfc/main/uninstall.sh
 
 hangul-nfc fixes Korean file names created on a Mac that show up as decomposed jamo (`ㅎㅏㄴㄱㅡㄹ`) on Windows and on the web. macOS often stores Korean names in NFD, while Windows and most web services expect NFC. hangul-nfc adds a Finder Quick Action that renames the selected files and folders (recursively) to NFC.
 
-Right-click files or folders › Quick Actions › **한글 이름 NFC로 바꾸기** (see the screenshot above). Only names change, never contents. APFS treats both forms as the same name, so existing paths keep working. It uses only tools built into macOS (osascript), so there is nothing else to install.
+Right-click files or folders › Quick Actions › **한글 이름 NFC로 바꾸기**.
+
+![Right-click a file in Finder, then choose Quick Actions › 한글 이름 NFC로 바꾸기](docs/quick-action.png)
+
+Only names change, never contents. APFS treats both forms as the same name, so existing paths keep working. It uses only tools built into macOS (osascript), so there is nothing else to install.
 
 ```sh
 # install
